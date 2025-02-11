@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>عجلات الحظ - القرآن، قيام الليل، الأذكار</title>
+    <style>
+        body {
+            background-color: black;
+            color: gray;
+            font-family: Arial, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            color: darkred;
+            font-size: 2.5em;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 40px;
+        }
+        .wheel-button {
+            background-color: darkred;
+            color: white;
+            padding: 15px 30px;
+            font-size: 1.5em;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-bottom: 20px;
+        }
+        .wheel-button:hover {
+            background-color: red;
+        }
+        .result {
+            margin-top: 20px;
+            font-size: 1.5em;
+            color: white;
+        }
+        .history {
+            margin-top: 20px;
+            font-size: 1.2em;
+            color: lightgray;
+        }
+        .reset-button {
+            background-color: #444;
+            color: white;
+            padding: 10px 20px;
+            font-size: 1em;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        .reset-button:hover {
+            background-color: #666;
+        }
+        .decorations {
+            margin-top: 30px;
+            font-size: 2em;
+        }
+        .decorations span {
+            margin: 0 10px;
+        }
+        .watermark {
+            margin-top: 50px;
+            font-size: 0.8em;
+            color: #444;
+        }
+        .date-time {
+            margin-top: 20px;
+            font-size: 1.2em;
+        }
+    </style>
+</head>
+<body>
+    <h1>عجلات الحظ - القرآن، قيام الليل، الأذكار</h1>
+    <div class="date-time">
+        <p id="hijri-date"></p>
+        <p id="gregorian-date"></p>
+        <p id="current-time"></p>
+    </div>
+
+    <!-- قسم قراءة القرآن -->
+    <div class="section">
+        <h2>عجلة الحظ - قراءة القرآن</h2>
+        <button class="wheel-button" onclick="pickRandomSurah()">اضغط هنا لاختيار سورة</button>
+        <div class="result" id="quran-result"></div>
+        <div class="history" id="quran-history"></div>
+        <button class="reset-button" onclick="resetHistory('quran')">إعادة ضبط سجل القرآن</button>
+    </div>
+
+    <!-- قسم قيام الليل -->
+    <div class="section">
+        <h2>عجلة الحظ - قيام الليل</h2>
+        <button class="wheel-button" onclick="pickRandomRakats()">اضغط هنا لاختيار عدد الركعات</button>
+        <div class="result" id="night-prayer-result"></div>
+        <div class="history" id="night-prayer-history"></div>
+        <button class="reset-button" onclick="resetHistory('nightPrayer')">إعادة ضبط سجل قيام الليل</button>
+    </div>
+
+    <!-- قسم الأذكار العشوائية -->
+    <div class="section">
+        <h2>عجلة الحظ - الأذكار العشوائية</h2>
+        <button class="wheel-button" onclick="pickRandomDhikr()">اضغط هنا لاختيار ذكر</button>
+        <div class="result" id="dhikr-result"></div>
+        <div class="history" id="dhikr-history"></div>
+        <button class="reset-button" onclick="resetHistory('dhikr')">إعادة ضبط سجل الأذكار</button>
+    </div>
+
+    <div class="decorations">
+        <span>☠️</span>
+        <span>🖤</span>
+        <span>الله</span>
+        <span>محمد</span>
+        <span>☠️</span>
+    </div>
+    <div class="watermark">
+        <p>DHIAKADDAI</p>
+    </div>
+
+    <script>
+        // بيانات السور (اسم السورة، عدد الآيات، عدد مرات ذكر اسم الله)
+        const surahs = [
+            { name: "الفاتحة", verses: 7, allahCount: 1 },
+            { name: "البقرة", verses: 286, allahCount: 282 },
+            { name: "آل عمران", verses: 200, allahCount: 131 },
+            { name: "النساء", verses: 176, allahCount: 114 },
+            { name: "المائدة", verses: 120, allahCount: 89 },
+            { name: "الأنعام", verses: 165, allahCount: 101 },
+            { name: "الأعراف", verses: 206, allahCount: 87 },
+            { name: "الأنفال", verses: 75, allahCount: 34 },
+            { name: "التوبة", verses: 129, allahCount: 87 },
+            { name: "يونس", verses: 109, allahCount: 61 },
+            { name: "هود", verses: 123, allahCount: 47 },
+            { name: "يوسف", verses: 111, allahCount: 58 },
+            { name: "الرعد", verses: 43, allahCount: 19 },
+            { name: "إبراهيم", verses: 52, allahCount: 25 },
+            { name: "الحجر", verses: 99, allahCount: 18 },
+            { name: "النحل", verses: 128, allahCount: 84 },
+            { name: "الإسراء", verses: 111, allahCount: 43 },
+            { name: "الكهف", verses: 110, allahCount: 28 },
+            { name: "مريم", verses: 98, allahCount: 24 },
+            { name: "طه", verses: 135, allahCount: 28 },
+            { name: "الأنبياء", verses: 112, allahCount: 34 },
+            { name: "الحج", verses: 78, allahCount: 38 },
+            { name: "المؤمنون", verses: 118, allahCount: 32 },
+            { name: "النور", verses: 64, allahCount: 34 },
+            { name: "الفرقان", verses: 77, allahCount: 20 },
+            { name: "الشعراء", verses: 227, allahCount: 61 },
+            { name: "النمل", verses: 93, allahCount: 27 },
+            { name: "القصص", verses: 88, allahCount: 38 },
+            { name: "العنكبوت", verses: 69, allahCount: 23 },
+            { name: "الروم", verses: 60, allahCount: 27 },
+            { name: "لقمان", verses: 34, allahCount: 14 },
+            { name: "السجدة", verses: 30, allahCount: 11 },
+            { name: "الأحزاب", verses: 73, allahCount: 40 },
+            { name: "سبأ", verses: 54, allahCount: 20 },
+            { name: "فاطر", verses: 45, allahCount: 18 },
+            { name: "يس", verses: 83, allahCount: 24 },
+            { name: "الصافات", verses: 182, allahCount: 42 },
+            { name: "ص", verses: 88, allahCount: 29 },
+            { name: "الزمر", verses: 75, allahCount: 39 },
+            { name: "غافر", verses: 85, allahCount: 42 },
+            { name: "فصلت", verses: 54, allahCount: 26 },
+            { name: "الشورى", verses: 53, allahCount: 30 },
+            { name: "الزخرف", verses: 89, allahCount: 32 },
+            { name: "الدخان", verses: 59, allahCount: 16 },
+            { name: "الجاثية", verses: 37, allahCount: 16 },
+            { name: "الأحقاف", verses: 35, allahCount: 14 },
+            { name: "محمد", verses: 38, allahCount: 19 },
+            { name: "الفتح", verses: 29, allahCount: 17 },
+            { name: "الحجرات", verses: 18, allahCount: 8 },
+            { name: "ق", verses: 45, allahCount: 18 },
+            { name: "الذاريات", verses: 60, allahCount: 22 },
+            { name: "الطور", verses: 49, allahCount: 14 },
+            { name: "النجم", verses: 62, allahCount: 18 },
+            { name: "القمر", verses: 55, allahCount: 18 },
+            { name: "الرحمن", verses: 78, allahCount: 16 },
+            { name: "الواقعة", verses: 96, allahCount: 24 },
+            { name: "الحديد", verses: 29, allahCount: 12 },
+            { name: "المجادلة", verses: 22, allahCount: 14 },
+            { name: "الحشر", verses: 24, allahCount: 12 },
+            { name: "الممتحنة", verses: 13, allahCount: 6 },
+            { name: "الصف", verses: 14, allahCount: 7 },
+            { name: "الجمعة", verses: 11, allahCount: 5 },
+            { name: "المنافقون", verses: 11, allahCount: 5 },
+            { name: "التغابن", verses: 18, allahCount: 8 },
+            { name: "الطلاق", verses: 12, allahCount: 6 },
+            { name: "التحريم", verses: 12, allahCount: 6 },
+            { name: "الملك", verses: 30, allahCount: 12 },
+            { name: "القلم", verses: 52, allahCount: 18 },
+            { name: "الحاقة", verses: 52, allahCount: 18 },
+            { name: "المعارج", verses: 44, allahCount: 14 },
+            { name: "نوح", verses: 28, allahCount: 10 },
+            { name: "الجن", verses: 28, allahCount: 10 },
+            { name: "المزمل", verses: 20, allahCount: 8 },
+            { name: "المدثر", verses: 56, allahCount: 18 },
+            { name: "القيامة", verses: 40, allahCount: 12 },
+            { name: "الإنسان", verses: 31, allahCount: 10 },
+            { name: "المرسلات", verses: 50, allahCount: 16 },
+            { name: "النبأ", verses: 40, allahCount: 12 },
+            { name: "النازعات", verses: 46, allahCount: 14 },
+            { name: "عبس", verses: 42, allahCount: 12 },
+            { name: "التكوير", verses: 29, allahCount: 10 },
+            { name: "الانفطار", verses: 19, allahCount: 6 },
+            { name: "المطففين", verses: 36, allahCount: 12 },
+            { name: "الانشقاق", verses: 25, allahCount: 8 },
+            { name: "البروج", verses: 22, allahCount: 8 },
+            { name: "الطارق", verses: 17, allahCount: 6 },
+            { name: "الأعلى", verses: 19, allahCount: 6 },
+            { name: "الغاشية", verses: 26, allahCount: 8 },
+            { name: "الفجر", verses: 30, allahCount: 10 },
+            { name: "البلد", verses: 20, allahCount: 6 },
+            { name: "الشمس", verses: 15, allahCount: 4 },
+            { name: "الليل", verses: 21, allahCount: 6 },
+            { name: "الضحى", verses: 11, allahCount: 4 },
+            { name: "الشرح", verses: 8, allahCount: 2 },
+            { name: "التين", verses: 8, allahCount: 2 },
+            { name: "العلق", verses: 19, allahCount: 6 },
+            { name: "القدر", verses: 5, allahCount: 2 },
+            { name: "البينة", verses: 8, allahCount: 2 },
+            { name: "الزلزلة", verses: 8, allahCount: 2 },
+            { name: "العاديات", verses: 11, allahCount: 4 },
+            { name: "القارعة", verses: 11, allahCount: 4 },
+            { name: "التكاثر", verses: 8, allahCount: 2 },
+            { name: "العصر", verses: 3, allahCount: 1 },
+            { name: "الهمزة", verses: 9, allahCount: 2 },
+            { name: "الفيل", verses: 5, allahCount: 2 },
+            { name: "قريش", verses: 4, allahCount: 1 },
+            { name: "الماعون", verses: 7, allahCount: 2 },
+            { name: "الكوثر", verses: 3, allahCount: 1 },
+            { name: "الكافرون", verses: 6, allahCount: 2 },
+            { name: "النصر", verses: 3, allahCount: 1 },
+            { name: "المسد", verses: 5, allahCount: 1 },
+            { name: "الإخلاص", verses: 4, allahCount: 1 },
+            { name: "الفلق", verses: 5, allahCount: 1 },
+            { name: "الناس", verses: 6, allahCount: 1 }
+        ];
+
+        // بيانات الأذكار
+        const adhkar = [
+            { text: "استغفر الله العظيم", min: 1, max: 1000 },
+            { text: "سبحان الله", min: 1, max: 1000 },
+            { text: "الله أكبر", min: 1, max: 1000 },
+            { text: "الحمد لله", min: 1, max: 1000 },
+            { text: "لا إله إلا أنت سبحانك إني كنت من الظالمين", min: 1, max: 200 },
+            { text: "يا رب كن معي", min: 1, max: 2000 },
+            { text: "لا حول ولا قوة إلا بالله العلي العظيم", min: 1, max: 150 }
+        ];
+
+        // سجلات التقدم
+        let quranHistory = [];
+        let nightPrayerHistory = [];
+        let dhikrHistory = [];
+
+        // اختيار سورة عشوائية
+        function pickRandomSurah() {
+            if (quranHistory.length >= 10) {
+                alert("لقد وصلت إلى الحد الأقصى للمحاولات (10). يرجى إعادة ضبط السجل.");
+                return;
+            }
+            const randomIndex = Math.floor(Math.random() * surahs.length);
+            const selectedSurah = surahs[randomIndex];
+            quranHistory.push(selectedSurah.name);
+            updateHistory('quran');
+            document.getElementById("quran-result").innerHTML = `
+                <p>السورة المختارة: <strong>${selectedSurah.name}</strong></p>
+                <p>عدد الآيات: ${selectedSurah.verses}</p>
+                <p>عدد مرات ذكر اسم الله: ${selectedSurah.allahCount}</p>
+            `;
+        }
+
+        // اختيار عدد ركعات عشوائي (زوجي فقط)
+        function pickRandomRakats() {
+            if (nightPrayerHistory.length >= 10) {
+                alert("لقد وصلت إلى الحد الأقصى للمحاولات (10). يرجى إعادة ضبط السجل.");
+                return;
+            }
+            const randomRakats = Math.floor(Math.random() * 10) + 1; // 1 to 10 (will be doubled)
+            const evenRakats = randomRakats * 2;
+            nightPrayerHistory.push(`${evenRakats} ركعة`);
+            updateHistory('nightPrayer');
+            document.getElementById("night-prayer-result").innerHTML = `
+                <p>عدد الركعات: <strong>${evenRakats}</strong></p>
+            `;
+        }
+  // اختيار ذكر عشوائي
+        function pickRandomDhikr() {
+            if (dhikrHistory.length >= 10) {
+                alert("لقد وصلت إلى الحد الأقصى للمحاولات (10). يرجى إعادة ضبط السجل.");
+                return;
+            }
+            const randomIndex = Math.floor(Math.random() * adhkar.length);
+            const selectedDhikr = adhkar[randomIndex];
+            const randomCount = Math.floor(Math.random() * (selectedDhikr.max - selectedDhikr.min + 1)) + selectedDhikr.min;
+            dhikrHistory.push(`${selectedDhikr.text} (${randomCount} مرة)`);
+            updateHistory('dhikr');
+            document.getElementById("dhikr-result").innerHTML = `
+                <p>الذكر المختار: <strong>${selectedDhikr.text}</strong></p>
+                <p>عدد المرات: ${randomCount}</p>
+            `;
+        }
+
+        // تحديث السجلات
+        function updateHistory(type) {
+            let historyElement;
+            let historyArray;
+            
+            switch(type) {
+                case 'quran':
+                    historyElement = document.getElementById('quran-history');
+                    historyArray = quranHistory;
+                    break;
+                case 'nightPrayer':
+                    historyElement = document.getElementById('night-prayer-history');
+                    historyArray = nightPrayerHistory;
+                    break;
+                case 'dhikr':
+                    historyElement = document.getElementById('dhikr-history');
+                    historyArray = dhikrHistory;
+                    break;
+            }
+            
+            historyElement.innerHTML = "<h3>السجل:</h3>" + historyArray.join('<br>');
+        }
+
+        // إعادة ضبط السجلات
+        function resetHistory(type) {
+            switch(type) {
+                case 'quran':
+                    quranHistory = [];
+                    break;
+                case 'nightPrayer':
+                    nightPrayerHistory = [];
+                    break;
+                case 'dhikr':
+                    dhikrHistory = [];
+                    break;
+            }
+            updateHistory(type);
+            document.getElementById(`${type}-result`).innerHTML = '';
+        }
+
+        // تحديث التاريخ والوقت
+        function updateDateTime() {
+            const now = new Date();
+            
+            // التاريخ الميلادي
+            document.getElementById('gregorian-date').textContent = 
+                `التاريخ الميلادي: ${now.toLocaleDateString('ar-EG')}`;
+            
+            // الوقت الحالي
+            document.getElementById('current-time').textContent = 
+                `الوقت الحالي: ${now.toLocaleTimeString('ar-EG')}`;
+            
+            // يمكن إضافة التاريخ الهجري هنا باستخدام مكتبة مثل moment-hijri
+        }
+
+        // تحديث التاريخ والوقت كل ثانية
+        setInterval(updateDateTime, 1000);
+        updateDateTime(); // التشغيل الأولي
+    </script>
+</body>
+</html>
