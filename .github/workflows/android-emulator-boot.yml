@@ -25,6 +25,93 @@ jobs:
             echo "::warning::/dev/kvm not found on this runner. Continuing without KVM."
           fi
 
+      - name: Prepare emulator verification script
+        id: prepare
+        shell: bash
+        run: |
+          cat <<'EOF' > /tmp/verify_emulator.sh
+          #!/usr/bin/env bash
+          set -eu
+
+          print_failure() {
+            local failed_step="$1"
+            echo "${failed_step}" > /tmp/failed_step.txt
+            echo "========================================"
+            echo "Final status: FAILURE"
+            echo "Failed step: ${failed_step}"
+            echo "--- ADB Diagnostics ---"
+            adb devices -l || true
+            echo "sys.boot_completed=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || echo 'unavailable')"
+            echo "init.svc.bootanim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r\n' || echo 'unavailable')"
+            echo "--- KVM Diagnostics ---"
+            ls -la /dev/kvm 2>/dev/null || echo "/dev/kvm not found"
+            echo "--- Android SDK Diagnostics ---"
+            echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+            echo "========================================"
+            exit 1
+          }
+
+          echo "Emulator created."
+          echo "Emulator started."
+
+          echo "--- Waiting for ADB device ---"
+          if ! timeout 60 adb wait-for-device; then
+            print_failure "Wait for ADB device (adb wait-for-device)"
+          fi
+
+          echo "--- Executing adb devices ---"
+          ADB_DEVICES_OUTPUT="$(adb devices 2>&1)" || print_failure "Execute adb devices"
+          echo "${ADB_DEVICES_OUTPUT}"
+
+          if ! printf '%s\n' "${ADB_DEVICES_OUTPUT}" | grep -qE '^emulator-[0-9]+[[:space:]]+device[[:space:]]*$'; then
+            print_failure "ADB connection verification (no emulator in device state)"
+          fi
+          echo "ADB connected."
+
+          echo "--- Verifying sys.boot_completed == 1 ---"
+          BOOT_COMPLETED=""
+          for i in $(seq 1 30); do
+            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+            if [ "${BOOT_COMPLETED}" = "1" ]; then
+              break
+            fi
+            sleep 2
+          done
+          echo "sys.boot_completed=${BOOT_COMPLETED}"
+
+          if [ "${BOOT_COMPLETED}" != "1" ]; then
+            print_failure "Android boot completion verification (sys.boot_completed != 1)"
+          fi
+          echo "Android boot completed."
+
+          echo "--- Extracting device properties via ADB ---"
+          ANDROID_VERSION="$(adb shell getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
+          API_LEVEL="$(adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || true)"
+          DEVICE_MODEL="$(adb shell getprop ro.product.model 2>/dev/null | tr -d '\r\n' || true)"
+
+          if [ -z "${DEVICE_MODEL}" ]; then
+            DEVICE_MODEL="$(adb shell getprop ro.product.vendor.model 2>/dev/null | tr -d '\r\n' || true)"
+          fi
+
+          if [ -z "${ANDROID_VERSION}" ]; then
+            print_failure "Extract Android version via ADB"
+          fi
+
+          if [ -z "${API_LEVEL}" ]; then
+            print_failure "Extract API Level via ADB"
+          fi
+
+          echo ""
+          echo "Android version: ${ANDROID_VERSION}"
+          echo "API Level: ${API_LEVEL}"
+          echo "Device model: ${DEVICE_MODEL}"
+          echo ""
+          echo "Final status: SUCCESS"
+          EOF
+          chmod +x /tmp/verify_emulator.sh
+          bash -n /tmp/verify_emulator.sh
+
       - name: Create, boot, and verify Android Emulator
         id: emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -35,110 +122,7 @@ jobs:
           profile: pixel_5
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: |
-            set -eu
-
-            echo 'Emulator created.'
-            echo 'Emulator started.'
-
-            echo '--- Waiting for ADB device ---'
-            adb wait-for-device
-
-            echo '--- Executing adb devices ---'
-            adb devices > /tmp/adb_devices.txt
-            cat /tmp/adb_devices.txt
-
-            if ! grep -qE '^emulator-[0-9]+[[:space:]]+device[[:space:]]*$' /tmp/adb_devices.txt; then
-              echo 'ADB connection verification (adb devices)' > /tmp/failed_step.txt
-              echo '========================================'
-              echo 'Failed step: ADB connection verification (adb devices)'
-              adb devices -l || true
-              echo sys.boot_completed=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || echo unavailable)
-              echo init.svc.bootanim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r\n' || echo unavailable)
-              ls -la /dev/kvm 2>/dev/null || echo '/dev/kvm not found'
-              echo ANDROID_HOME=${ANDROID_HOME:-unset}
-              echo ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}
-              echo 'Final status: FAILURE'
-              echo '========================================'
-              exit 1
-            fi
-            echo 'ADB connected.'
-
-            echo '--- Checking sys.boot_completed ---'
-            BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d '\r\n')
-            echo sys.boot_completed=$BOOT_COMPLETED
-
-            case $BOOT_COMPLETED in
-              1)
-                echo 'Android boot completed.'
-                ;;
-              *)
-                echo 'Android boot completion verification (sys.boot_completed != 1)' > /tmp/failed_step.txt
-                echo '========================================'
-                echo 'Failed step: Android boot completion verification (sys.boot_completed != 1)'
-                adb devices -l || true
-                echo sys.boot_completed=$BOOT_COMPLETED
-                echo init.svc.bootanim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r\n' || echo unavailable)
-                ls -la /dev/kvm 2>/dev/null || echo '/dev/kvm not found'
-                echo ANDROID_HOME=${ANDROID_HOME:-unset}
-                echo ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}
-                echo 'Final status: FAILURE'
-                echo '========================================'
-                exit 1
-                ;;
-            esac
-
-            echo '--- Extracting Android version, API Level, and Device model ---'
-            ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d '\r\n')
-            API_LEVEL=$(adb shell getprop ro.build.version.sdk | tr -d '\r\n')
-            DEVICE_MODEL=$(adb shell getprop ro.product.model | tr -d '\r\n')
-
-            case $DEVICE_MODEL in
-              '')
-                DEVICE_MODEL=$(adb shell getprop ro.product.vendor.model 2>/dev/null | tr -d '\r\n' || true)
-                ;;
-            esac
-
-            case $ANDROID_VERSION in
-              '')
-                echo 'Extract Android version via ADB' > /tmp/failed_step.txt
-                echo '========================================'
-                echo 'Failed step: Extract Android version via ADB'
-                adb devices -l || true
-                echo sys.boot_completed=$BOOT_COMPLETED
-                echo init.svc.bootanim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r\n' || echo unavailable)
-                ls -la /dev/kvm 2>/dev/null || echo '/dev/kvm not found'
-                echo ANDROID_HOME=${ANDROID_HOME:-unset}
-                echo ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}
-                echo 'Final status: FAILURE'
-                echo '========================================'
-                exit 1
-                ;;
-            esac
-
-            case $API_LEVEL in
-              '')
-                echo 'Extract API Level via ADB' > /tmp/failed_step.txt
-                echo '========================================'
-                echo 'Failed step: Extract API Level via ADB'
-                adb devices -l || true
-                echo sys.boot_completed=$BOOT_COMPLETED
-                echo init.svc.bootanim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r\n' || echo unavailable)
-                ls -la /dev/kvm 2>/dev/null || echo '/dev/kvm not found'
-                echo ANDROID_HOME=${ANDROID_HOME:-unset}
-                echo ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}
-                echo 'Final status: FAILURE'
-                echo '========================================'
-                exit 1
-                ;;
-            esac
-
-            echo ''
-            echo Android version: $ANDROID_VERSION
-            echo API Level: $API_LEVEL
-            echo Device model: $DEVICE_MODEL
-            echo ''
-            echo 'Final status: SUCCESS'
+          script: bash /tmp/verify_emulator.sh
 
       - name: Print diagnostics on failure
         if: failure()
@@ -151,6 +135,8 @@ jobs:
             echo "Failed step: $(cat /tmp/failed_step.txt)"
           elif [ "${{ steps.kvm.outcome }}" = "failure" ]; then
             echo "Failed step: Setup KVM permissions"
+          elif [ "${{ steps.prepare.outcome }}" = "failure" ]; then
+            echo "Failed step: Prepare emulator verification script"
           elif [ "${{ steps.emulator.outcome }}" = "failure" ]; then
             echo "Failed step: Create, boot, or verify Android Emulator"
           else
