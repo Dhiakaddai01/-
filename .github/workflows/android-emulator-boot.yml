@@ -1,0 +1,114 @@
+name: Android Emulator Boot Verification
+
+on:
+  workflow_dispatch:
+
+jobs:
+  boot-emulator:
+    name: Boot Android 15 (API 35) Emulator
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Setup KVM permissions
+        id: kvm
+        run: |
+          echo "Checking KVM hardware acceleration availability..."
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod a+rw /dev/kvm
+            ls -la /dev/kvm
+            echo "KVM acceleration configured successfully."
+          else
+            echo "::warning::/dev/kvm not found on this runner. Continuing without KVM."
+          fi
+
+      - name: Create, boot, and verify Android Emulator
+        id: emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+
+            print_adb_diagnostics() {
+              local failed_step="$1"
+              echo "========================================"
+              echo "Final status: FAILURE"
+              echo "Failed step: ${failed_step}"
+              echo "--- ADB Diagnostics ---"
+              adb devices -l || true
+              echo "sys.boot_completed=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || echo 'unavailable')"
+              echo "init.svc.bootanim=$(adb shell getprop init.svc.bootanim 2>/dev/null | tr -d '\r\n' || echo 'unavailable')"
+              echo "========================================"
+            }
+
+            echo "Emulator created."
+            echo "Emulator started."
+
+            echo "--- Executing adb devices ---"
+            ADB_DEVICES_OUTPUT=$(adb devices)
+            echo "${ADB_DEVICES_OUTPUT}"
+
+            if ! echo "${ADB_DEVICES_OUTPUT}" | grep -qE '^emulator-[0-9]+[[:space:]]+device[[:space:]]*$'; then
+              print_adb_diagnostics "ADB connection verification (adb devices)"
+              exit 1
+            fi
+            echo "ADB connected."
+
+            echo "--- Verifying sys.boot_completed == 1 ---"
+            BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d '\r\n')
+            echo "sys.boot_completed=${BOOT_COMPLETED}"
+
+            if [ "${BOOT_COMPLETED}" != "1" ]; then
+              print_adb_diagnostics "Android boot completion verification (sys.boot_completed != 1)"
+              exit 1
+            fi
+            echo "Android boot completed."
+
+            echo "--- Extracting Android version and Device model ---"
+            ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d '\r\n')
+            API_LEVEL=$(adb shell getprop ro.build.version.sdk | tr -d '\r\n')
+            DEVICE_MODEL=$(adb shell getprop ro.product.model | tr -d '\r\n')
+
+            if [ -z "${ANDROID_VERSION}" ]; then
+              print_adb_diagnostics "Extract Android version via ADB"
+              exit 1
+            fi
+
+            echo "Android version: ${ANDROID_VERSION} (API ${API_LEVEL})"
+            echo "Device model: ${DEVICE_MODEL}"
+            echo "Final status: SUCCESS."
+
+      - name: Print diagnostics on failure
+        if: failure()
+        run: |
+          echo "========================================"
+          echo "Final status: FAILURE"
+          if [ "${{ steps.kvm.outcome }}" == "failure" ]; then
+            echo "Failed step: Setup KVM permissions"
+          elif [ "${{ steps.emulator.outcome }}" == "failure" ]; then
+            echo "Failed step: Create, boot, or verify Android Emulator"
+          else
+            echo "Failed step: Unknown workflow step"
+          fi
+          echo "========================================"
+          echo "--- Runner & KVM Diagnostics ---"
+          ls -la /dev/kvm || echo "/dev/kvm not found"
+          lscpu | grep -iE 'Model name|Virtualization|Hypervisor' || true
+          free -h || true
+          df -h || true
+          echo "--- Android SDK & AVD Diagnostics ---"
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          which adb || true
+          adb devices -l || true
+          if [ -d "$HOME/.android/avd" ]; then
+            ls -la "$HOME/.android/avd" || true
+          fi
